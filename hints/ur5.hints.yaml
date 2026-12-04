@@ -1,0 +1,82 @@
+# Hints for samples/ur5/UR5.cojt: values a JT file does not carry, plus naming.
+#
+# Rules (jt2robot.hints):
+#  - Keys are source names (Tecnomatix link / joint names) or controller names j1..j6.
+#  - A hint fills a value the JT lacks. If the JT has a different value, the JT wins
+#    and a note is written, unless the field is listed in `override`: then the hint
+#    wins and the JT value is kept in a note.
+#  - `name` renames the link/joint in robot.yaml (here: UR's official ROS names).
+#
+# Sources (checked 2026-12-03):
+#  [DH]  Universal Robots, "DH Parameters for calculations of kinematics and dynamics", UR5 table
+#        https://www.universal-robots.com/articles/ur/application-installation/dh-parameters-for-calculations-of-kinematics-and-dynamics/
+#  [UM]  UR5 User Manual (CB3, v3.13) as cited by ur_description config/ur5/joint_limits.yaml
+#  [URD] ur_description config/ur5/ (joint_limits.yaml, physical_parameters.yaml)
+#        https://github.com/UniversalRobots/Universal_Robots_ROS2_Description
+
+source: "UR5 (CB3) data: UR DH-parameter page [DH], UR5 user manual [UM], ur_description [URD]"
+
+joints:
+  # effort [UM] 150 N·m (size-3 joints) / 28 N·m (size-1 wrist joints)
+  # velocity [UM] 180 deg/s for all joints; the JT carries 1.5708 rad/s (90 deg/s)
+  Base:
+    name: shoulder_pan_joint
+    effort: 150.0
+    velocity: 3.1416
+    override: [velocity]
+  Shoulder:
+    name: shoulder_lift_joint
+    effort: 150.0
+    velocity: 3.1416
+    override: [velocity]
+  Elbow:
+    name: elbow_joint
+    effort: 150.0
+    velocity: 3.1416
+    lower: -3.14159265
+    upper: 3.14159265
+    override: [velocity, lower, upper]
+    note: >-
+      position limit set to +-pi as in ur_description joint_limits.yaml, which
+      "artificially limit[s] this joint to half its actual joint position limit"
+      (self-collision of the forearm with the upper arm); the JT and the UR5
+      manual allow +-2pi
+  Wrist1:
+    name: wrist_1_joint
+    effort: 28.0
+    velocity: 3.1416
+    override: [velocity]
+  Wrist2:
+    name: wrist_2_joint
+    effort: 28.0
+    velocity: 3.1416
+    override: [velocity]
+  Wrist3:
+    name: wrist_3_joint
+    effort: 28.0
+    velocity: 3.1416
+    override: [velocity]
+
+links:
+  Gound:    {name: base_link,      mass: 4.0}     # [URD] base_mass (file notes it "might be incorrect")
+  BASE:     {name: shoulder_link,  mass: 3.7}     # [DH] link 1 (moves with j1)
+  SHOULDER: {name: upper_arm_link, mass: 8.393}   # [DH] link 2
+  ELBOW:    {name: forearm_link,   mass: 2.33}    # [DH] link 3
+  WRIST1:   {name: wrist_1_link,   mass: 1.219}   # [DH] link 4
+  WRIST2:   {name: wrist_2_link,   mass: 1.219}   # [DH] link 5
+  FLANGE:   {name: wrist_3_link,   mass: 0.1879}  # [DH] link 6
+
+interfaces:
+  - name: base_mount
+    type: base_mount
+    link: Gound
+    xyz: [0.0, 0.0, 0.0]               # bottom face of the base plate (JT z = 0)
+  - name: tool0
+    type: tool_flange
+    link: FLANGE
+    # [DH] d6 = 0.0823 m: flange face lies 0.0823 m along the j6 axis from the j5 axis.
+    axis_distance_from_previous_axis: 0.0823
+    z_along_axis: true                 # frame z = j6 axis, out of the flange
+    # x axis = +X of base_link at the zero pose. This makes tool0 identical to
+    # ur_description's tool0 (verified in validation/validation_report.md).
+    x_ref: [1.0, 0.0, 0.0]

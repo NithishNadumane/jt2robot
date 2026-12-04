@@ -1,0 +1,27 @@
+# UR5 structure as hints: for testing (and as an example for) JT files without
+# Tecnomatix kinematics. Run with --ignore-kinematics on UR5.cojt, which does have
+# them. Everything else (names, efforts, masses, tool0) comes from ur5.hints.yaml.
+#
+#   links.<key>.parts    JT assembly nodes / parts that form the link
+#   joints.<key>.parent / child / type   hint joints; no axis given, so the axis
+#                        is computed from the geometry between the two links
+#   base_link            not needed here: the root of the hint joints (Gound)
+
+extends: ur5.hints.yaml
+
+links:
+  Gound:    {parts: [Gound.asm]}
+  BASE:     {parts: [BASE.asm]}
+  SHOULDER: {parts: [SHOULDER.asm]}
+  ELBOW:    {parts: [ELBOW.asm]}
+  WRIST1:   {parts: [WRIST1.asm]}
+  WRIST2:   {parts: [WRIST2.asm]}
+  FLANGE:   {parts: [FLANGE.asm]}
+
+joints:
+  Base:     {type: revolute, parent: Gound,    child: BASE}
+  Shoulder: {type: revolute, parent: BASE,     child: SHOULDER}
+  Elbow:    {type: revolute, parent: SHOULDER, child: ELBOW}
+  Wrist1:   {type: revolute, parent: ELBOW,    child: WRIST1}
+  Wrist2:   {type: revolute, parent: WRIST1,   child: WRIST2}
+  Wrist3:   {type: revolute, parent: WRIST2,   child: FLANGE}

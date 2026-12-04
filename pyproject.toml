@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "jtreader"  # distribution also ships the jt2robot package
+version = "0.1.0"
+description = "Pure-Python reader for JT (ISO 14306) files: assembly tree, transforms, triangle meshes"
+requires-python = ">=3.10"
+dependencies = ["numpy"]
+
+[project.optional-dependencies]
+robot = ["pydantic>=2", "pyyaml>=6", "scipy"]
+test = ["pytest", "jsonschema"]
+
+
+[project.scripts]
+jtreader = "jtreader.cli:main"
+jt2robot = "jt2robot.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

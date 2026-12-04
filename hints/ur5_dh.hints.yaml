@@ -1,0 +1,28 @@
+# UR5 structure + exact joint axes from UR's published DH parameters: for testing
+# (and as an example of) hint joints whose position comes from the hints, not from
+# geometry. Run with --ignore-kinematics on UR5.cojt.
+#
+# Source [DH]: Universal Robots, "DH Parameters for calculations of kinematics and
+# dynamics", UR5 table (standard DH; see ur5.hints.yaml for the URL):
+#   d1 = 0.089159, a2 = -0.425, a3 = -0.39225, d4 = 0.10915, d5 = 0.09465, d6 = 0.0823
+#   alpha1 = pi/2, alpha4 = pi/2, alpha5 = -pi/2 (m, rad)
+#
+# home: joint values of the pose the JT geometry is stored in (j2 = j4 = -pi/2,
+# see CLAUDE.md Step B); they turn the DH chain into that pose.
+# dh.base: DH frame 0 in the JT world frame. UR's base frame is the bottom face of
+# the base (JT z = 0, see the base_mount interface in ur5.hints.yaml) with the same
+# axes as the JT world.
+
+extends: ur5_structure.hints.yaml
+
+dh:
+  convention: standard
+  base: {xyz: [0.0, 0.0, 0.0], rpy: [0.0, 0.0, 0.0]}
+
+joints:
+  Base:     {dh: {d: 0.089159, a: 0.0,      alpha: 1.5707963267948966}}
+  Shoulder: {dh: {d: 0.0,      a: -0.425,   alpha: 0.0}, home: -1.5707963267948966}
+  Elbow:    {dh: {d: 0.0,      a: -0.39225, alpha: 0.0}}
+  Wrist1:   {dh: {d: 0.10915,  a: 0.0,      alpha: 1.5707963267948966}, home: -1.5707963267948966}
+  Wrist2:   {dh: {d: 0.09465,  a: 0.0,      alpha: -1.5707963267948966}}
+  Wrist3:   {dh: {d: 0.0823,   a: 0.0,      alpha: 0.0}}

@@ -52,6 +52,8 @@ class SourceInfo(_Model):
     jt_units: str | None = None
     kinematics: str | None = None          # e.g. "tecnomatix", "geometry", "none"
     hints_file: str | None = None
+    ignore_kinematics: bool = False        # convert --ignore-kinematics
+    flatten_tree: bool = False             # convert --flatten-tree (test mode)
     generator: str = "jt2robot"
 
 
@@ -87,6 +89,7 @@ class Link(_Model):
     visual: MeshRef | None = None
     collision: MeshRef | None = None
     inertial: Inertial = Field(default_factory=Inertial)
+    review: list[str] = Field(default_factory=list)       # review edits that shaped this link
 
 
 # -------------------------------------------------------------------- joints
@@ -125,7 +128,7 @@ class Mimic(_Model):
 class JointSource(_Model):
     """Provenance of a joint."""
 
-    method: Literal["tecnomatix", "geometry", "hint", "manual"]
+    method: Literal["tecnomatix", "geometry", "hint", "manual", "review"]
     detail: str | None = None                # e.g. "JT TxKinModelingBuffer"
     source_name: str | None = None           # joint name in the source
     controller_name: str | None = None       # e.g. j1..j6 (motionparameters.e)
@@ -145,7 +148,9 @@ class Joint(_Model):
     home: float = 0.0                        # joint value of the source CAD pose
     source: JointSource
     confidence: float = Field(ge=0, le=1)    # 1.0 = read from explicit kinematics data
+    confidence_notes: list[str] = Field(default_factory=list)   # why the confidence is low
     confirmed: bool = False                  # set True once a human has checked it
+    review: list[str] = Field(default_factory=list)       # review edits applied to this joint
 
 
 # ---------------------------------------------------------------- interfaces
@@ -159,6 +164,31 @@ class Interface(_Model):
     source: str = ""
 
 
+# ---------------------------------------------------------------- review log
+class ReviewEdit(_Model):
+    """One review edit (``python -m jt2robot review``), replayed in order on every
+    convert (FR-10). Joints and links are identified by the JT parts they hold, not
+    by name, so an edit survives renames and re-detection; ``part_hashes`` records
+    the parts' geometry, and an edit whose parts changed is skipped (with a note)."""
+
+    op: Literal["confirm", "set_type", "set_axis", "set_home", "set_limits", "rename_link",
+                "rename_joint", "move_part"]
+    # target: a joint (parts of its parent and child link) or a link (its parts)
+    parent_parts: list[str] = Field(default_factory=list)
+    child_parts: list[str] = Field(default_factory=list)
+    link_parts: list[str] = Field(default_factory=list)
+    part: str | None = None                  # move_part: the part to move
+    part_hashes: dict[str, str] = Field(default_factory=dict)
+    # values
+    type: JointType | None = None
+    axis_world: Vec3 | None = None           # set_axis: direction, JT world frame, stored pose
+    home: float | None = None
+    limits: dict[Literal["lower", "upper", "velocity", "effort"], float] = Field(
+        default_factory=dict)
+    name: str | None = None
+    text: str = ""                           # the edit as entered, for people
+
+
 # ---------------------------------------------------------------- top level
 class RobotDescription(_Model):
     schema_version: str = SCHEMA_VERSION
@@ -166,6 +196,7 @@ class RobotDescription(_Model):
     links: list[Link]
     joints: list[Joint]
     interfaces: list[Interface] = Field(default_factory=list)
+    review: list[ReviewEdit] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
 
     def link(self, name: str) -> Link | None:

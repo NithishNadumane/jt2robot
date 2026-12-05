@@ -281,10 +281,24 @@
           "title": "Confidence",
           "type": "number"
         },
+        "confidence_notes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Confidence Notes",
+          "type": "array"
+        },
         "confirmed": {
           "default": false,
           "title": "Confirmed",
           "type": "boolean"
+        },
+        "review": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Review",
+          "type": "array"
         }
       },
       "required": [
@@ -307,7 +321,8 @@
             "tecnomatix",
             "geometry",
             "hint",
-            "manual"
+            "manual",
+            "review"
           ],
           "title": "Method",
           "type": "string"
@@ -469,6 +484,13 @@
         },
         "inertial": {
           "$ref": "#/$defs/Inertial"
+        },
+        "review": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Review",
+          "type": "array"
         }
       },
       "required": [
@@ -620,6 +642,160 @@
       "title": "Origin",
       "type": "object"
     },
+    "ReviewEdit": {
+      "additionalProperties": false,
+      "description": "One review edit (``python -m jt2robot review``), replayed in order on every\nconvert (FR-10). Joints and links are identified by the JT parts they hold, not\nby name, so an edit survives renames and re-detection; ``part_hashes`` records\nthe parts' geometry, and an edit whose parts changed is skipped (with a note).",
+      "properties": {
+        "op": {
+          "enum": [
+            "confirm",
+            "set_type",
+            "set_axis",
+            "set_home",
+            "set_limits",
+            "rename_link",
+            "rename_joint",
+            "move_part"
+          ],
+          "title": "Op",
+          "type": "string"
+        },
+        "parent_parts": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Parent Parts",
+          "type": "array"
+        },
+        "child_parts": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Child Parts",
+          "type": "array"
+        },
+        "link_parts": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Link Parts",
+          "type": "array"
+        },
+        "part": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Part"
+        },
+        "part_hashes": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Part Hashes",
+          "type": "object"
+        },
+        "type": {
+          "anyOf": [
+            {
+              "enum": [
+                "revolute",
+                "continuous",
+                "prismatic",
+                "fixed",
+                "floating",
+                "planar"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Type"
+        },
+        "axis_world": {
+          "anyOf": [
+            {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Axis World"
+        },
+        "home": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Home"
+        },
+        "limits": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "propertyNames": {
+            "enum": [
+              "lower",
+              "upper",
+              "velocity",
+              "effort"
+            ]
+          },
+          "title": "Limits",
+          "type": "object"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
+        },
+        "text": {
+          "default": "",
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "op"
+      ],
+      "title": "ReviewEdit",
+      "type": "object"
+    },
     "Robot": {
       "additionalProperties": false,
       "properties": {
@@ -707,6 +883,16 @@
           "default": null,
           "title": "Hints File"
         },
+        "ignore_kinematics": {
+          "default": false,
+          "title": "Ignore Kinematics",
+          "type": "boolean"
+        },
+        "flatten_tree": {
+          "default": false,
+          "title": "Flatten Tree",
+          "type": "boolean"
+        },
         "generator": {
           "default": "jt2robot",
           "title": "Generator",
@@ -774,6 +960,13 @@
         "$ref": "#/$defs/Interface"
       },
       "title": "Interfaces",
+      "type": "array"
+    },
+    "review": {
+      "items": {
+        "$ref": "#/$defs/ReviewEdit"
+      },
+      "title": "Review",
       "type": "array"
     },
     "notes": {

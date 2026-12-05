@@ -56,6 +56,9 @@ class DetectedLink:
     parent: str | None = None                       # attachment parent link (source name)
     part_paths: list[str] = field(default_factory=list)
     loose: bool = False                             # one part directly under the common node
+    # set by review edits (jt2robot.review), used by build
+    rename: str | None = None                       # robot.yaml name
+    review: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -81,6 +84,16 @@ class DetectedJoint:
     # where the axis came from: tecnomatix / geometry / hint: axis + axis_point /
     # hint: DH / hint: axis_point, direction from geometry / hint: axis, position from geometry
     axis_source: str = "tecnomatix"
+    # geometry evidence (revolute): share of the contact compatible with turning,
+    # azimuth coverage of the supporting vertices on each link (deg)
+    contact_consistency: float | None = None
+    coverage: tuple[float, float] | None = None
+    flags: list[str] = field(default_factory=list)  # why the confidence was lowered
+    # set by review edits (jt2robot.review), used by build
+    confirmed: bool = False
+    rename: str | None = None                       # robot.yaml name
+    limits: dict[str, float] = field(default_factory=dict)   # lower/upper/velocity/effort
+    review: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -454,6 +467,8 @@ def from_geometry(model: JTModel, hints: "Hints | None" = None,
                             f"prismatic joint between {len(links)} link(s)")
         return Detection(method="none", links=det.links, messages=det.messages)
     det.method = "hint" if any(j.method == "hint" for j in det.joints) else "geometry"
+    from .flags import flag_joints                  # (imports detect: avoid a cycle)
+    flag_joints(model, det, ga)
     det.messages.append(f"base link: {root}; joints: "
                         + ", ".join(f"{j.name} ({j.type}, {j.method}, conf {j.confidence:.2f})"
                                     for j in det.joints))
@@ -622,4 +637,5 @@ def _make_joint(e: _Edge, parent: str, child: str, meshes: dict[str, LinkMesh],
         detail=pj.detail, confidence=pj.confidence,
         method="hint" if jh is not None else "geometry",
         location=pj.location, evidence=list(pj.evidence), surfaces=list(pj.surfaces),
-        axis_source=pj.axis_source)
+        axis_source=pj.axis_source, contact_consistency=pj.contact_consistency,
+        coverage=pj.coverage)

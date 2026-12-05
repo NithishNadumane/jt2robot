@@ -29,6 +29,10 @@ class NoKinematicsError(RuntimeError):
     """No joints could be detected; robot.yaml would be a single rigid body."""
 
 
+class UnknownLinkError(ValueError):
+    """A hint refers to a link that is not (yet) in the description."""
+
+
 def safe_name(s: str) -> str:
     """URDF/ROS-friendly name: lower case, [a-z0-9_], not starting with a digit."""
     s = re.sub(r"\.(asm|part|prt)$", "", s.strip(), flags=re.IGNORECASE)
@@ -68,11 +72,13 @@ def build_description(model: JTModel, hints: Hints | None = None,
 
     srcs = list(dict.fromkeys([l.name for l in det.links]
                               + [e for j in det.joints for e in (j.parent, j.child)]))
-    lname: dict[str, str] = {}
-    for src in srcs:   # robot.yaml link name: hint rename, else a safe version of the source
-        lh = lookup(hints.links, src) if hints else None
-        lname[src] = lh.name if lh is not None and lh.name else safe_name(src)
     det_links = {l.name: l for l in det.links}
+    lname: dict[str, str] = {}
+    for src in srcs:   # robot.yaml link name: review rename > hint rename > safe source name
+        dl = det_links.get(src)
+        lh = lookup(hints.links, src) if hints else None
+        lname[src] = (dl.rename if dl is not None and dl.rename else
+                      lh.name if lh is not None and lh.name else safe_name(src))
 
     # ---- links: base first, then in joint order, then the rest
     order = [fr.base] + [next(j.child for j in det.joints if j.name == n) for n in fr.order]
@@ -80,7 +86,8 @@ def build_description(model: JTModel, hints: Hints | None = None,
     links: list[Link] = []
     for src in order:
         dl = det_links.get(src)
-        link = Link(name=lname[src], source_name=src, source_ids=list(dl.part_paths) if dl else [])
+        link = Link(name=lname[src], source_name=src, source_ids=list(dl.part_paths) if dl else [],
+                    review=list(dl.review) if dl else [])
         lh = lookup(hints.links, src, lname[src]) if hints else None
         if lh is not None and lh.mass is not None:
             link.inertial = Inertial(mass=lh.mass, source={"mass": _hint_tag(hints)})
@@ -116,7 +123,12 @@ def build_description(model: JTModel, hints: Hints | None = None,
         notes.append(f"link {src} has no joint; fixed to {parent}")
 
     # ---- interfaces
-    interfaces = [_interface(ih, det, fr, lname, hints) for ih in (hints.interfaces if hints else [])]
+    interfaces = []
+    for ih in (hints.interfaces if hints else []):
+        try:
+            interfaces.append(_interface(ih, det, fr, lname, hints))
+        except UnknownLinkError as exc:             # e.g. link not (yet) named as in the hints
+            notes.append(f"{exc}; interface not written")
 
     desc = RobotDescription(
         robot=Robot(name=robot_name(model), base_link=lname[fr.base], source=SourceInfo(
@@ -137,10 +149,10 @@ def _joint(dj: DetectedJoint, fr: Frames, lname: dict[str, str], hints: Hints | 
            notes: list[str], used: set[int] | None = None) -> Joint:
     jf = fr.joints[dj.name]
     default = f"{safe_name(dj.name)}_joint"
-    jh = lookup(hints.joints, dj.name, default, dj.controller_name) if hints else None
+    jh = lookup(hints.joints, dj.rename, dj.name, default, dj.controller_name) if hints else None
     if jh is not None and used is not None:
         used.add(id(jh))
-    name = jh.name if jh is not None and jh.name else default
+    name = dj.rename or (jh.name if jh is not None and jh.name else default)
     tag = _hint_tag(hints)
 
     lim = Limits(lower=dj.lower, upper=dj.upper, velocity=dj.max_velocity)
@@ -170,6 +182,9 @@ def _joint(dj: DetectedJoint, fr: Frames, lname: dict[str, str], hints: Hints | 
                              f"kept the JT value")
         if jh.note:
             notes.append(f"joint {name}: {jh.note}")
+    for key, v in dj.limits.items():                # review edits win over JT and hints
+        setattr(lim, key, v)
+        lim.source[key] = "review"
 
     jtype = dj.type
     if jtype == "revolute" and (lim.lower is None or lim.upper is None):
@@ -184,10 +199,13 @@ def _joint(dj: DetectedJoint, fr: Frames, lname: dict[str, str], hints: Hints | 
         origin=Origin(xyz=_vec(jf.xyz, LENGTH_DECIMALS), rpy=_vec(jf.rpy)),
         axis=_vec(snap_axis(jf.axis)) if jtype != "fixed" else (0.0, 0.0, 1.0),
         limits=lim, dynamics=dyn, drive=drive, home=_r(dj.home),
-        source=JointSource(method=_SOURCE_METHOD.get(dj.method, "geometry"),
-                           detail=dj.detail, source_name=dj.name,
-                           controller_name=dj.controller_name),
-        confidence=dj.confidence)
+        source=JointSource(method="review" if dj.review else
+                           _SOURCE_METHOD.get(dj.method, "geometry"),
+                           detail=(f"review: {'; '.join(dj.review)}; detected by {dj.method}: "
+                                   f"{dj.detail}") if dj.review else dj.detail,
+                           source_name=dj.name, controller_name=dj.controller_name),
+        confidence=dj.confidence, confidence_notes=list(dj.flags), confirmed=dj.confirmed,
+        review=list(dj.review))
 
 
 _SOURCE_METHOD = {"tecnomatix": "tecnomatix", "hint": "hint", "geometry": "geometry"}
@@ -197,8 +215,11 @@ def _interface(ih: InterfaceHint, det: Detection, fr: Frames, lname: dict[str, s
                hints: Hints | None) -> Interface:
     """Place a hinted mount point in its link frame (link frames are world-aligned at zero)."""
     src = next((s for s, n in lname.items() if ih.link in (s, n)), None)
+    lh = lookup(hints.links, ih.link) if hints is not None and src is None else None
+    if lh is not None and lh.name:                  # hint link key -> its robot.yaml name
+        src = next((s for s, n in lname.items() if n == lh.name), None)
     if src is None or src not in fr.links:
-        raise ValueError(f"hint interface {ih.name}: unknown link {ih.link!r}")
+        raise UnknownLinkError(f"hint interface {ih.name}: unknown link {ih.link!r}")
     lf = fr.links[src]
     o = lf.frame[:3, 3]
     xyz = np.zeros(3)

@@ -176,9 +176,17 @@ def _merge(base: Any, over: Any) -> Any:
 
 
 def lookup(table: dict, *keys: str | None):
-    """First entry whose key matches one of ``keys`` (case-insensitive)."""
+    """First entry whose key matches one of ``keys`` (case-insensitive); failing
+    that, the first entry whose ``name`` (its robot.yaml name) matches one, so a
+    hints file keyed by source names still applies after links/joints were renamed
+    to those names (e.g. by review)."""
     low = {k.lower(): v for k, v in table.items()}
     for k in keys:
         if k and k.lower() in low:
             return low[k.lower()]
+    for k in keys:
+        for v in table.values():
+            n = getattr(v, "name", None)
+            if k and n and n.lower() == k.lower():
+                return v
     return None

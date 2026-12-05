@@ -1,6 +1,10 @@
 """Command line.
 
-    python -m jt2robot convert <file> [--hints h.yaml] [--ignore-kinematics] -o out_robot/
+    python -m jt2robot build <file> [--hints h.yaml] -o out/      (one shot: robot.yaml + ROS 2
+                                                                  package + report.md + zip)
+    python -m jt2robot convert <file> [--hints h.yaml] [--ignore-kinematics] [--flatten-tree]
+                               [--discard-review] -o out_robot/
+    python -m jt2robot review out_robot/robot.yaml [--confirm J] [--type J fixed] ...
     python -m jt2robot detect <file> [--hints h.yaml] [--ignore-kinematics] [--flatten-tree]
                               [--compare] [-o report.md] [--notes notes.md]
     python -m jt2robot ros2 out_robot/robot.yaml -o out_ros/
@@ -26,7 +30,10 @@ from .detect_compare import (NUMERIC_COLS, compare_detections, flatten_assembly,
                              link_rows, markdown_table, remap_parts)
 from .hints import load_hints
 from .links import LinkGeometry, export_links, home_pose_error
+from .pipeline import open_session, previous_review, write
+from .review_cli import add_parser as add_review_parser, cmd_review
 from .robot_yaml import save
+from .oneshot import BuildError, build as build_all
 from .ros2_export import ExportError, export_ros2
 from .schema import RobotDescription, json_schema
 from .kinematics import rpy_from_matrix
@@ -121,16 +128,23 @@ def geometry_report(geo: dict[str, LinkGeometry], desc: RobotDescription, out: T
 
 
 def cmd_convert(args: argparse.Namespace, out: TextIO) -> int:
-    hints = load_hints(args.hints) if args.hints else None
-    model = read_jt(args.file, meshes=True)
-    det = detect_joints(model, hints, ignore_kinematics=args.ignore_kinematics)
+    # FR-10: review edits of an earlier robot.yaml in the output folder are replayed
+    edits, problem = ([], None) if args.discard_review else previous_review(args.output)
+    if problem:
+        out.write(f"warning: {problem}\n")
+    s = open_session(args.file, args.hints, args.ignore_kinematics, args.flatten_tree, edits)
     try:
-        desc = build_description(model, hints, detection=det)
+        desc, geo, path = write(s, args.output)
     except NoKinematicsError as exc:
         out.write(f"error: {exc}\n")
         return 3
-    geo = export_links(desc, model, args.output)
-    path = save(desc, Path(args.output) / "robot.yaml")
+    model, det = s.model, s.det
+    if edits:
+        ok = sum(n.endswith("applied") for n in s.review_notes)
+        out.write(f"Review edits kept from the earlier robot.yaml: {ok}/{len(edits)} applied\n")
+        for n in s.review_notes:
+            if not n.endswith("applied"):
+                out.write(f"  ! {n}\n")
     summary(desc, det.method, out)
     geometry_report(geo, desc, out)
     err = home_pose_error(desc, model, geo)
@@ -139,6 +153,40 @@ def cmd_convert(args: argparse.Namespace, out: TextIO) -> int:
     out.write(f"\nWrote {path}, meshes/visual/*.dae, meshes/collision/*.stl, "
               f"preview/zero_pose.glb, preview/home_pose.glb\n")
     return 0
+
+
+BUILD_EXIT = {"no_joints": 3}
+
+
+def cmd_build(args: argparse.Namespace, out: TextIO) -> int:
+    """One shot: JT -> robot.yaml -> ROS 2 package -> report.md -> zip."""
+    w = out.write
+    try:
+        res = build_all(args.file, args.hints, args.output,
+                        ignore_kinematics=args.ignore_kinematics, flatten_tree=args.flatten_tree,
+                        keep_review=not args.discard_review, package=args.package,
+                        group=args.group, review_threshold=args.review_threshold)
+    except BuildError as exc:
+        w(f"error ({exc.kind}): {exc}\n")
+        return BUILD_EXIT.get(exc.kind, 2)
+    d = res.desc
+    w(f"{d.robot.name}: JT {d.robot.source.jt_version}, {len(res.session.model.parts)} parts, "
+      f"kinematics from {d.robot.source.kinematics}; {len(d.links)} links, {len(d.joints)} joints"
+      + (f", {len(d.review)} review edit(s) replayed" if d.review else "") + "\n")
+    for x in res.warnings:
+        w(f"  ! {x}\n")
+    nr = res.needs_review
+    w(f"\nNeeds review (confidence < {res.review_threshold:g}, not confirmed): "
+      f"{len(nr) or 'none'}\n")
+    for j in nr:
+        w(f"  {j.confidence:.2f}  {j.name}  {j.type}  {j.parent} -> {j.child}\n")
+    w("\nChecks:\n")
+    for c in res.checks:
+        w(f"  {c.status:4}  {c.name}: {c.detail}\n")
+    rel = lambda p: p.as_posix()  # noqa: E731
+    w(f"\nWrote {rel(res.robot_yaml)}, {rel(res.package)}/ (URDF {rel(res.urdf)}), "
+      f"{rel(res.report)}, {rel(res.zip)}\n")
+    return 0 if res.ok else 1
 
 
 def cmd_detect(args: argparse.Namespace, out: TextIO) -> int:
@@ -289,6 +337,28 @@ def main(argv: Sequence[str] | None = None, out: TextIO | None = None) -> int:
     c.add_argument("-o", "--output", default="out_robot")
     c.add_argument("--ignore-kinematics", action="store_true",
                    help="do not use the file's Tecnomatix kinematics (hint joints / geometry)")
+    c.add_argument("--flatten-tree", action="store_true",
+                   help="test: put every part directly under the root (no link nodes, no "
+                        "Tecnomatix data) before detection; implies --ignore-kinematics")
+    c.add_argument("--discard-review", action="store_true",
+                   help="do not replay the review edits of an earlier robot.yaml in the "
+                        "output folder")
+    add_review_parser(sub)
+    b = sub.add_parser("build", help="one shot: JT -> robot.yaml + ROS 2 package (plain .urdf "
+                                      "included) + report.md + zip")
+    b.add_argument("file", help=".jt file, .cojt folder or .zip")
+    b.add_argument("--hints", help="hint YAML (efforts, masses, mount points, joints)")
+    b.add_argument("-o", "--output", default="out")
+    b.add_argument("--ignore-kinematics", action="store_true",
+                   help="do not use the file's Tecnomatix kinematics (hint joints / geometry)")
+    b.add_argument("--flatten-tree", action="store_true",
+                   help="test: put every part directly under the root before detection")
+    b.add_argument("--discard-review", action="store_true",
+                   help="do not replay the review edits of an earlier robot.yaml in the output")
+    b.add_argument("--package", help="ROS 2 package name (default <robot>_description)")
+    b.add_argument("--group", default="manipulator", help="MoveIt planning group name")
+    b.add_argument("--review-threshold", type=float, default=0.8,
+                   help="joints below this confidence are listed as 'needs review'")
     d = sub.add_parser("detect", help="detect joints only (optionally compare with Tecnomatix)")
     d.add_argument("file")
     d.add_argument("--hints", help="hint YAML (links/joints structure, names)")
@@ -330,7 +400,8 @@ def main(argv: Sequence[str] | None = None, out: TextIO | None = None) -> int:
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING,
                         format="%(levelname)s %(name)s: %(message)s")
     try:
-        return {"convert": cmd_convert, "detect": cmd_detect, "ros2": cmd_ros2, "validate": cmd_validate,
+        return {"build": cmd_build, "convert": cmd_convert, "detect": cmd_detect, "review": cmd_review,
+                "ros2": cmd_ros2, "validate": cmd_validate,
                 "schema": cmd_schema}[args.cmd](args, out)
     except (JTFormatError, ContainerError, FileNotFoundError, ValueError) as exc:
         out.write(f"error: {exc}\n")

@@ -122,3 +122,32 @@ New package src/jt2robot/ that uses jtreader. Exporters read ONLY robot.yaml.
   official one must match within 1 mm / 0.1 deg (after aligning base frames and
   any joint sign/offset convention — report any differences you find).
 - Write a short validation report (Markdown).
+
+---
+
+# Phase 3: upload -> robot.yaml + URDF (no USD/Isaac Sim for now)
+
+Two steps; show results after each and wait.
+
+## Step 1: one-shot pipeline
+- `python -m jt2robot build <file.jt|.cojt|.zip> [--hints h.yaml] -o out/` runs:
+  read JT -> detect joints -> robot.yaml -> URDF package (plain .urdf generated in
+  Python, no ROS needed) -> validation report.
+- Output folder: robot.yaml, <name>_description/ (ROS 2 package incl.
+  urdf/<name>.urdf, meshes, launch, config), report.md, and a zip of everything.
+- If joints come from geometry, still produce all files, but list every joint with
+  confidence < 0.8 at the top of report.md as "needs review".
+- Also a Python function build(path, hints=None, out=...) for scripts/CI
+  (implemented as jt2robot.oneshot.build).
+
+## Step 2: local upload page (Streamlit, offline on localhost)
+- Upload a JT file (.jt, or a .zip of a .cojt folder) and an optional hints.yaml.
+- Show model info (JT version, parts, links) and a joint table: name, type,
+  parent -> child, axis, limits, source, confidence (low confidence highlighted).
+- Change a joint's type (e.g. to fixed), confirm joints, rename, using the same
+  review functions as the CLI; re-generate after edits.
+- Download buttons: robot.yaml, the .urdf, the full zip (whole ROS 2 package,
+  since the URDF references meshes via package://).
+- Clear error messages (unsupported JT version, B-rep only, no kinematics and no
+  joints detected). Tell the user the command to start it.
+Keep everything robot-agnostic and add tests.

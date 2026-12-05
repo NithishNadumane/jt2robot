@@ -1,0 +1,12 @@
+# Local, offline use of the upload page (streamlit run app.py)
+[server]
+address = "localhost"        # not reachable from other machines
+headless = true              # no browser auto-open / e-mail prompt; open the printed URL
+maxUploadSize = 1024         # MB, large JT files
+
+[browser]
+gatherUsageStats = false     # no telemetry: the page works fully offline
+serverAddress = "localhost"
+
+[client]
+toolbarMode = "minimal"

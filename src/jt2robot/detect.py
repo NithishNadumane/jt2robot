@@ -133,6 +133,7 @@ def detect_joints(model: JTModel, hints: "Hints | None" = None, ignore_kinematic
             if hints is not None and hints.structural_joints():
                 det.messages.append("hint joints (parent/child) not used: the file's Tecnomatix "
                                     "kinematics take priority")
+            apply_home_hints(det, hints)
             return det
         msgs = det.messages if det is not None else []
     geo = from_geometry(model, hints, params)
@@ -163,7 +164,40 @@ def from_tecnomatix(model: JTModel) -> Detection | None:
             detail=j.source or "tecnomatix", confidence=1.0, method="tecnomatix"))
     if not det.joints:
         det.messages.append("Tecnomatix kinematics present but no usable joints")
+    elif any(j.home for j in det.joints):
+        # The file records the homePose but not the joint values of the pose its
+        # geometry was saved in; the two need not be the same (seen in real files).
+        det.messages.append(
+            "stored pose assumed = the Tecnomatix homePose ("
+            + ", ".join(f"{j.controller_name or j.name}={j.home:+.4f}" for j in det.joints)
+            + "): the JT file does not record the joint values of the pose its geometry is "
+              "saved in. If preview/zero_pose.glb is not the robot's zero pose, give the "
+              "stored values as joint `home` (with `override: [home]`) in a hints file")
     return det
+
+
+def apply_home_hints(det: Detection, hints: "Hints | None") -> None:
+    """Hinted joint values of the stored geometry (``home``) for Tecnomatix joints
+    (in place). Like every hint, a value differing from the file's wins only when
+    ``home`` is listed in ``override``."""
+    if hints is None:
+        return
+    from .hints import lookup
+    used = []
+    for j in det.joints:
+        jh = lookup(hints.joints, j.name, j.controller_name)
+        if jh is None or jh.home is None or abs(jh.home - j.home) < 1e-9:
+            continue
+        if "home" in jh.override:
+            used.append(f"{j.controller_name or j.name} {j.home:+.4f} -> {jh.home:+.4f}")
+            j.home = float(jh.home)
+        else:
+            det.messages.append(f"joint {j.name}: hint home {jh.home:+.4f} differs from the "
+                                f"homePose {j.home:+.4f}; kept the homePose (list `home` in "
+                                "`override` to use the hint)")
+    if used:
+        det.messages.append("stored pose from hints (override of the homePose): "
+                            + ", ".join(used))
 
 
 def _unit(v) -> np.ndarray:
@@ -420,8 +454,8 @@ def from_geometry(model: JTModel, hints: "Hints | None" = None,
         if pj is not None:
             edges.append(_Edge(con.a, con.b, pj=pj))
 
-    root = _choose_root(names, meshes, hints, edges, resolve, det.messages)
     tree, dropped = _spanning_tree(names, edges)
+    root = _choose_root(names, meshes, hints, edges, resolve, det.messages)
     for e in dropped:
         what = f"hint joint {e.hint_key}" if e.hint_key else f"{e.pj.type} joint"
         det.messages.append(f"{e.a} - {e.b}: {what} not used (would close a loop)")
@@ -579,10 +613,39 @@ def _choose_root(names, meshes, hints, edges, resolve, messages) -> str:
             if not meshes[n].empty]
     if not lows:
         return names[0]
+    # The base is mounted on a flat face that points down (world -z). The lowest link
+    # is not reliable: a robot stored stretched out may hang its wrist below the base.
+    flat = {n: mounting_face_area(meshes[n]) for n in names if not meshes[n].empty}
+    best = max(flat.values())
+    if best > 0:
+        r = min((z, i, n) for z, i, n in lows if flat[n] >= 0.999 * best)[2]
+        messages.append(f"base link {r}: largest flat face pointing down at its bottom "
+                        f"({best * 1e4:.1f} cm2; the mounting face. Set base_link in the hints "
+                        "file if this is wrong)")
+        return r
     r = min(lows)[2]
-    messages.append(f"base link {r}: lowest link (smallest world z; set base_link in the hints "
-                    "file if this is wrong)")
+    messages.append(f"base link {r}: lowest link (smallest world z; no link has a flat face "
+                    "pointing down at its bottom; set base_link in the hints file if this is "
+                    "wrong)")
     return r
+
+
+def mounting_face_area(M: LinkMesh, cos_min: float = 0.99, tol: float | None = None) -> float:
+    """Area (m2) of the triangles facing world -z that lie in the plane of the
+    link's lowest point: a flat mounting face, if the link has one."""
+    if M.empty or len(M.T) == 0:
+        return 0.0
+    V, T = M.V, M.T
+    zmin = float(V[:, 2].min())
+    tol = tol if tol is not None else max(1e-4, 1e-3 * float(np.ptp(V, axis=0).max()))
+    a, b, c = V[T[:, 0]], V[T[:, 1]], V[T[:, 2]]
+    n = np.cross(b - a, c - a)
+    area2 = np.linalg.norm(n, axis=1)
+    ok = area2 > 0
+    nz = np.zeros(len(T))
+    nz[ok] = n[ok, 2] / area2[ok]
+    low = np.all(np.stack([a[:, 2], b[:, 2], c[:, 2]], 1) <= zmin + tol, axis=1)
+    return float(0.5 * area2[(nz < -cos_min) & low].sum())
 
 
 def _spanning_tree(names: list[str], edges: list[_Edge]) -> tuple[list[_Edge], list[_Edge]]:

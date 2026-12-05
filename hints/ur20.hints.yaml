@@ -1,0 +1,73 @@
+# Hints for samples/ur20/UR20.cojt: values a JT file does not carry, plus naming.
+# Rules and field meanings: see hints/ur5.hints.yaml and jt2robot/hints.py.
+# Keys: joints by controller name (j1..j6), links by Tecnomatix link name.
+#
+# Sources (checked 2026-12-05):
+#  [URD] ur_description 2.16.0 (ROS 2 Humble), config/ur20/: joint_limits.yaml (effort,
+#        velocity, position limits), physical_parameters.yaml (masses),
+#        default_kinematics.yaml (wrist_3 offset = d6)
+#        https://github.com/UniversalRobots/Universal_Robots_ROS2_Description
+#  [JT]  the JT file itself: joint axes at the stored pose (python -m jt2robot detect)
+
+source: "UR20 data: ur_description 2.16.0 config/ur20 [URD]"
+
+# Stored pose [JT]: upright (shoulder, elbow and wrist 1 axes stacked vertically),
+# which is the file's homePose (0, -pi/2, 0, -pi/2, 0, 0): no `home` hint needed.
+
+joints:
+  j1:
+    name: shoulder_pan_joint
+    effort: 738.0
+    velocity: 2.0943951
+    override: [velocity]
+  j2:
+    name: shoulder_lift_joint
+    effort: 738.0
+    velocity: 2.0943951
+    override: [velocity]
+  j3:
+    name: elbow_joint
+    effort: 433.0
+    velocity: 2.61799388
+    lower: -3.14159265
+    upper: 3.14159265
+    override: [velocity, lower, upper]
+    note: >-
+      position limit +-pi as in ur_description joint_limits.yaml (it artificially
+      limits the elbow to half its real range); the JT allows +-2pi
+  j4:
+    name: wrist_1_joint
+    effort: 107.0
+    velocity: 3.66519143
+    override: [velocity]
+  j5:
+    name: wrist_2_joint
+    effort: 107.0
+    velocity: 3.66519143
+    override: [velocity]
+  j6:
+    name: wrist_3_joint
+    effort: 107.0
+    velocity: 3.66519143
+    override: [velocity]
+
+links:   # masses [URD] inertia_parameters (base_mass: 'might be incorrect' there)
+  GROUND: {name: base_link, mass: 4.0}
+  BASE: {name: shoulder_link, mass: 16.343}
+  SHOULDER: {name: upper_arm_link, mass: 29.632}
+  ELBOW: {name: forearm_link, mass: 7.879}
+  WRIST1: {name: wrist_1_link, mass: 3.054}
+  WRIST2: {name: wrist_2_link, mass: 3.126}
+  WRIST3: {name: wrist_3_link, mass: 0.926}
+
+interfaces:
+  - name: base_mount
+    type: base_mount
+    link: GROUND
+    xyz: [0.0, 0.0, 0.0]               # bottom face of the base (JT z = 0)
+  - name: tool0
+    type: tool_flange
+    link: WRIST3
+    axis_distance_from_previous_axis: 0.1543   # d6 [URD] wrist_3 y offset
+    z_along_axis: true                 # frame z = j6 axis, out of the flange
+    x_ref: [1.0, 0.0, 0.0]             # x = +X of base_link at the zero pose (as UR's tool0)

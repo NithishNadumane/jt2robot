@@ -11,7 +11,12 @@ first:
    axis, and it is also seated coaxially at its *other* end. A tube held in round
    sockets at both ends can geometrically spin about its own length axis, but in
    a machine it is usually pressed, glued or bolted: the "joint" may be rigid.
-2. **Weak turning-contact evidence.** Little of the contact lies on faces that
+2. **No visible effect.** Nothing is attached to the child link and it looks the
+   same after turning it by 360/n deg (n = 3..8) about the axis: a screw, pin, cap
+   or round cover in a hole. Geometry cannot see such a "joint" move, and in a
+   machine it is usually fixed (a bare round tool flange looks the same, so a
+   reviewer decides).
+3. **Weak turning-contact evidence.** Little of the contact lies on faces that
    allow turning, the supporting surfaces cover only part of a circle, or no
    exact CAD surface of revolution was found (axis fitted to raw vertices).
 
@@ -45,6 +50,9 @@ class FlagParams:
     coverage_ok: float = 180.0       # deg, below on either link: partial seats
     coverage_cap: float = 0.7
     no_seat_cap: float = 0.6         # axis from raw vertices, no exact surface of revolution
+    same_share: float = 0.97         # share of turned vertices back on the surface: "same look"
+    same_cap: float = 0.4            # confidence cap: turning the child changes nothing visible
+    same_max_vertices: int = 4000    # subsample larger children
 
 
 def flag_joints(model: JTModel, det: Detection, ga: GeometryAnalysis,
@@ -79,6 +87,14 @@ def flag_joints(model: JTModel, det: Detection, ga: GeometryAnalysis,
         roll = _press_fit_roll(j, links, ga, mesh, names, prm)
         if roll:
             caps.append((prm.roll_cap, roll))
+        if not any(x.parent == j.child for x in det.joints):        # nothing attached
+            n = turn_symmetry(ga.meshes[j.child], np.asarray(j.axis_point, float),
+                              np.asarray(j.axis_dir, float), ga.tol.contact, prm)
+            if n is not None:
+                caps.append((prm.same_cap, f"no visible effect: nothing is attached to "
+                             f"{j.child} and it looks the same after turning it by "
+                             f"{360 / n:.0f} deg about the axis (a screw, pin, cap or round "
+                             f"cover is usually fixed; a bare tool flange looks the same)"))
         for cap, why in caps:
             j.confidence = round(min(j.confidence, cap), 3)
             j.flags.append(why)
@@ -131,4 +147,26 @@ def _press_fit_roll(j: DetectedJoint, links: dict[str, DetectedLink], ga: Geomet
                             f"{ok.mean():.0%} round about the axis) that would turn about its "
                             f"own length axis, and its other end is seated coaxially in "
                             f"'{names.get(qid, qid)}'")
+    return None
+
+
+def turn_symmetry(M: LinkMesh, c: np.ndarray, a: np.ndarray, tol: float,
+                  prm: FlagParams | None = None) -> int | None:
+    """Smallest n in 3..8 such that ``M`` turned by 360/n deg about the line (c, a)
+    lies on its own surface (``prm.same_share`` of the vertices within ``tol``);
+    None if there is none."""
+    prm = prm or FlagParams()
+    if M.empty or len(M.T) == 0:
+        return None
+    a = a / np.linalg.norm(a)
+    V = M.V
+    if len(V) > prm.same_max_vertices:
+        V = V[np.linspace(0, len(V) - 1, prm.same_max_vertices).astype(int)]
+    K = np.array([[0, -a[2], a[1]], [a[2], 0, -a[0]], [-a[1], a[0], 0]])
+    for n in range(3, 9):
+        t = 2 * np.pi / n
+        R = np.eye(3) + np.sin(t) * K + (1 - np.cos(t)) * (K @ K)
+        d, _ = surface_distance((V - c) @ R.T + c, M, tol)
+        if np.isfinite(d).mean() >= prm.same_share:
+            return n
     return None

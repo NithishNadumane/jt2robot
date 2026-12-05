@@ -54,10 +54,12 @@ log = logging.getLogger(__name__)
 
 REVIEW_THRESHOLD = 0.8          # joints below this confidence are listed as "needs review"
 DEFAULT_TAG = "default: placeholder (not in the JT file or hints); set it in a hints file"
-# URDF needs effort and velocity on every movable joint. Placeholders, by joint type.
+# URDF needs effort and velocity on every movable joint, and position limits on a
+# prismatic one (a revolute joint without them is written as continuous). Placeholders.
 DEFAULTS = {"revolute": {"velocity": 1.0, "effort": 100.0},       # rad/s, N m
             "continuous": {"velocity": 1.0, "effort": 100.0},
-            "prismatic": {"velocity": 0.1, "effort": 1000.0}}     # m/s, N
+            "prismatic": {"velocity": 0.1, "effort": 1000.0,      # m/s, N
+                          "lower": -0.1, "upper": 0.1}}           # m: URDF needs travel limits
 FK_TOL_M = 1e-6                 # URDF FK vs robot.yaml FK
 FK_TOL_DEG = 1e-4
 HOME_TOL_M = 1e-5               # link meshes placed at home vs JT geometry (0.01 mm)
@@ -66,7 +68,7 @@ N_RANDOM = 10
 
 # ---------------------------------------------------------------- errors
 ErrorKind = Literal["not_found", "no_jt", "unsupported_version", "unreadable", "brep_only",
-                    "no_joints", "export"]
+                    "no_joints", "export", "hints"]
 
 
 class BuildError(Exception):
@@ -195,6 +197,7 @@ def build_session(s: Session, out: str | Path, *, package: str | None = None,
     out = Path(out)
     warnings = list(warnings or [])
     warnings += [n for n in s.review_notes if not n.endswith("applied")]
+    warnings = list(dict.fromkeys(warnings))       # re-generation passes them back in
     if not s.det.found:
         raise BuildError("no_joints", _no_joints_message(s))
     try:
@@ -233,7 +236,10 @@ def fill_defaults(desc: RobotDescription) -> list[str]:
     Returns ``joint.key`` for every value filled."""
     filled = []
     for j in movable_joints(desc):
+        has_range = j.limits.lower is not None or j.limits.upper is not None
         for key, v in DEFAULTS.get(j.type, {}).items():
+            if key in ("lower", "upper") and has_range:
+                continue                            # only both, never one of them
             if getattr(j.limits, key) is None:
                 setattr(j.limits, key, v)
                 j.limits.source[key] = DEFAULT_TAG

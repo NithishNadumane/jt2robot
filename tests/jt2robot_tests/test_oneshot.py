@@ -164,12 +164,21 @@ def test_fill_defaults():
     d = _desc([_j("r", 0.9, lower=-1, upper=1, velocity=2.0), _j("p", 0.9, "prismatic"),
                _j("f", 0.9, "fixed")])
     filled = fill_defaults(d)
-    assert filled == ["r.effort", "p.velocity", "p.effort"]
+    assert filled == ["r.effort", "p.velocity", "p.effort", "p.lower", "p.upper"]
     assert d.joints[0].limits.velocity == 2.0       # kept
     assert d.joints[1].limits.velocity == oneshot.DEFAULTS["prismatic"]["velocity"]
     assert d.joints[2].limits.effort is None        # fixed: nothing
     assert d.joints[1].limits.source["effort"] == DEFAULT_TAG
     assert any("placeholder" in n for n in d.notes)
+
+
+def test_fill_defaults_prismatic_range_only_when_both_missing():
+    d = _desc([_j("p1", 0.9, "prismatic"), _j("p2", 0.9, "prismatic", upper=0.3)])
+    fill_defaults(d)
+    p1, p2 = d.joints
+    assert (p1.limits.lower, p1.limits.upper) == (-0.1, 0.1)
+    assert p1.limits.source["lower"] == DEFAULT_TAG
+    assert (p2.limits.lower, p2.limits.upper) == (None, 0.3)      # never only one side
 
 
 def test_needs_review_threshold_and_confirmed():

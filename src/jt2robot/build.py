@@ -56,7 +56,10 @@ def snap_axis(a) -> np.ndarray:
 
 
 def robot_name(model: JTModel) -> str:
-    return safe_name(Path(model.source.rstrip("/\\")).stem or "robot")
+    """From the file name: 'UR5.cojt' / 'UR5_cojt.zip' / 'UR5.jt' -> 'ur5'."""
+    stem = Path(model.source.rstrip("/\\")).stem or "robot"
+    stem = re.sub(r"[_.]cojt$", "", stem, flags=re.IGNORECASE) or stem
+    return safe_name(stem)
 
 
 def build_description(model: JTModel, hints: Hints | None = None,

@@ -4,10 +4,11 @@ __pycache__/
 *.egg-info/
 .vscode/
 # generated output
-out/
-out_robot/
-out_ros/
-out_flat/
-out_ros_flat/
-out_build/
-out_geo/
+out*/
+
+# third-party material: not redistributable, download it yourself (see README.md)
+samples/*/
+!samples/README.md
+docs/jt_reference.pdf
+docs/jt_reference.txt
+docs/*.xlsx

@@ -11,6 +11,7 @@ dependencies = ["numpy"]
 
 [project.optional-dependencies]
 robot = ["pydantic>=2", "pyyaml>=6", "scipy"]
+app = ["streamlit>=1.40", "pandas"]   # upload page: streamlit run app.py
 test = ["pytest", "jsonschema"]
 
 
@@ -24,3 +25,4 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+markers = ["samples: end-to-end runs over samples/ (minutes; deselect with -m \"not samples\")"]

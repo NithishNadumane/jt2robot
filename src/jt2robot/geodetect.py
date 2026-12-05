@@ -741,7 +741,9 @@ class GeometryAnalysis:
             if _angle_deg(d, direction) > self.prm.direction_tol_deg:
                 return None
         d = d * (1 if d[np.argmax(np.abs(d))] > 0 else -1)
-        conf = round(min(0.8, 0.3 + 0.1 * len(Ns)), 3)
+        # Planar contact alone shows neither travel nor that the parts are not bolted
+        # together: below the review threshold (0.8) even with many faces.
+        conf = round(min(0.75, 0.3 + 0.1 * len(Ns)), 3)
         return PairJoint(a, b, "prismatic", loc, d, conf,
                          f"{len(na)}+{len(nb)} touching planar faces, all parallel to one "
                          f"direction (sliding)", loc)

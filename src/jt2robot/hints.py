@@ -37,7 +37,8 @@ class _H(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-OVERRIDABLE = ("lower", "upper", "velocity", "effort", "max_acceleration", "damping", "friction")
+OVERRIDABLE = ("lower", "upper", "velocity", "effort", "max_acceleration", "damping", "friction",
+               "home")   # home: joint value of the stored geometry (vs. the Tecnomatix homePose)
 
 
 class DHHint(_H):
